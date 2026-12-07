@@ -57,7 +57,7 @@ jobs:
       - name: Checkout infrastructure repository
         uses: actions/checkout@v4
         with:
-          repository: peh3/cloud-ntu-capstone-group2-infra
+          repository: peh3/my-local-kube
           ref: main
           token: ${{ secrets.INFRA_REPO_TOKEN }}
           path: infra
