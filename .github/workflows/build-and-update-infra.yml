@@ -1,0 +1,103 @@
+
+name: Build Images and Update GitOps
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - '.github/workflows/build-and-update-infra.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: true
+      matrix:
+        service:
+          - ui
+          - catalog
+          - cart
+          - orders
+          - checkout
+
+    steps:
+      - name: Checkout application
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./src/${{ matrix.service }}
+          file: ./src/${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/retail-${{ matrix.service }}:sha-${{ github.sha }}
+
+  update-gitops:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout infrastructure repository
+        uses: actions/checkout@v4
+        with:
+          repository: peh3/cloud-ntu-capstone-group2-infra
+          ref: main
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+          path: infra
+
+      - name: Install yq
+        uses: mikefarah/yq@v4.45.1
+
+      - name: Update Helm image references
+        working-directory: infra
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_TAG: sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          for service in ui catalog cart orders checkout; do
+            file="gitops/app/apps/${service}.yaml"
+
+            IMAGE_REPO="${DOCKERHUB_USERNAME}/retail-${service}" \
+            IMAGE_TAG="${IMAGE_TAG}" \
+            yq -i '
+              .spec.source.helm.valuesObject.image.repository = strenv(IMAGE_REPO) |
+              .spec.source.helm.valuesObject.image.tag = strenv(IMAGE_TAG)
+            ' "$file"
+
+            echo "Updated $file"
+          done
+
+      - name: Commit and push GitOps changes
+        working-directory: infra
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add gitops/app/apps/*.yaml
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "chore(gitops): update images to ${{ github.sha }}"
+          git push origin main
