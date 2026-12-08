@@ -31,6 +31,10 @@ jobs:
       - name: Checkout application
         uses: actions/checkout@v4
 
+      # Enable cross-platform builds on the AMD64 GitHub runner
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -40,11 +44,12 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push image
+      - name: Build and push multi-platform image
         uses: docker/build-push-action@v6
         with:
           context: ./src/${{ matrix.service }}
           file: ./src/${{ matrix.service }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/retail-${{ matrix.service }}:sha-${{ github.sha }}
@@ -63,7 +68,11 @@ jobs:
           path: infra
 
       - name: Install yq
-        uses: mikefarah/yq@v4.45.1
+        run: |
+          sudo wget https://github.com/mikefarah/yq/releases/download/v4.45.1/yq_linux_amd64 \
+            -O /usr/local/bin/yq
+          sudo chmod +x /usr/local/bin/yq
+          yq --version
 
       - name: Update Helm image references
         working-directory: infra
@@ -89,41 +98,25 @@ jobs:
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v7
         with:
-            token: ${{ secrets.INFRA_REPO_TOKEN }}
-            path: infra
-            branch: automation/update-images-${{ github.sha }}
-            base: main
-            title: "chore(gitops): update images to ${{ github.sha }}"
-            body: |
-                ## Automated Image Update
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+          path: infra
+          branch: automation/update-images-${{ github.sha }}
+          base: main
+          title: "chore(gitops): update images to ${{ github.sha }}"
+          body: |
+            ## Automated Image Update
 
-                This PR updates the Docker image references
-                for the five retail-store microservices.
+            This PR updates the Docker image references
+            for the five retail-store microservices.
 
-                - UI
-                - Catalog
-                - Cart
-                - Orders
-                - Checkout
+            - UI
+            - Catalog
+            - Cart
+            - Orders
+            - Checkout
 
-                Image tag: sha-${{ github.sha }}
+            Image tag: sha-${{ github.sha }}
 
-                Please review before merging.
-                commit-message: "chore(gitops): update images to ${{ github.sha }}"
-                delete-branch: true
-
-        # - name: Commit and push GitOps changes
-        #     working-directory: infra
-        #     run: |
-        #     git config user.name "github-actions[bot]"
-        #     git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-        #     git add gitops/app/apps/*.yaml
-
-        #     if git diff --cached --quiet; then
-        #         echo "No changes to commit"
-        #         exit 0
-        #     fi
-
-        #     git commit -m "chore(gitops): update images to ${{ github.sha }}"
-        #     git push origin main
+            Please review before merging.
+          commit-message: "chore(gitops): update images to ${{ github.sha }}"
+          delete-branch: true
