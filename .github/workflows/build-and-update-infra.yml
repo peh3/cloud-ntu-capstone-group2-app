@@ -85,7 +85,7 @@ jobs:
           for service in ui catalog cart orders checkout; do
             file="gitops/app/apps/${service}.yaml"
 
-            IMAGE_REPO="${DOCKERHUB_USERNAME}/retail-${service}" \
+            IMAGE_REPO="docker.io/${DOCKERHUB_USERNAME}/retail-${service}" \
             IMAGE_TAG="${IMAGE_TAG}" \
             yq -i '
               .spec.source.helm.valuesObject.image.repository = strenv(IMAGE_REPO) |
